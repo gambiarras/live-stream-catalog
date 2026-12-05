@@ -3,7 +3,10 @@ from tests import fixture_config  # noqa: F401
 import unittest
 from unittest.mock import patch
 
+import requests
+
 from live_stream_catalog.sources.script_discovered_catalog import (
+    DiscoveryError,
     DiscoveredRestCatalog,
     ScriptDiscoveredCatalogConfig,
     discover_script_urls,
@@ -14,13 +17,15 @@ from live_stream_catalog.sources.script_discovered_catalog import (
 )
 
 
-class FakeResponse:
-    def __init__(self, text="", payload=None):
-        self.text = text
+class FakeResponse(requests.Response):
+    def __init__(self, url, text="", *, payload=None, status=200, content_type=""):
+        super().__init__()
+        self.url = url
+        self.status_code = status
+        self._content = text.encode()
+        self.encoding = "utf-8"
+        self.headers["Content-Type"] = content_type
         self.payload = payload
-
-    def raise_for_status(self):
-        return None
 
     def json(self):
         return self.payload
@@ -32,16 +37,18 @@ class FakeSession:
 
     def get(self, url, headers=None, timeout=None):
         if url == "https://example.test/":
-            return FakeResponse('<script src="/assets/app.js"></script>')
+            return FakeResponse(url, '<script src="/assets/app.js"></script>')
 
         if url == "https://example.test/assets/app.js":
             return FakeResponse(
+                url,
                 'const url = "https://project-ref.backend.example.test";'
                 'const key = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.signature_part";'
             )
 
         if url.startswith("https://project-ref.backend.example.test/rest/v1/channels?"):
             return FakeResponse(
+                url,
                 payload=[
                     {
                         "id": "row-id",
@@ -170,6 +177,91 @@ class ScriptDiscoveredCatalogTest(unittest.TestCase):
         self.assertEqual(channels[0].source_type, "script_discovered")
         self.assertEqual(channels[0].tvg_id, "SampleChannel.br")
         self.assertEqual(channels[0].status, "resolved")
+
+    def test_loads_catalog_after_page_redirect_with_relative_script(self):
+        site_url = "https://example.test/"
+        final_url = "https://example.test/portal/"
+        original_script = site_url + "assets/app.js"
+        final_script = final_url + "assets/app.js"
+        page = FakeResponse(final_url, '<script src="assets/app.js"></script>')
+        page.history = [FakeResponse(site_url, status=302)]
+        config = ScriptDiscoveredCatalogConfig(id="catalog_1", site_url=site_url)
+        session = FakeSession()
+        default_get = session.get
+
+        def get(url, **kwargs):
+            if url == site_url:
+                return page
+            if url == original_script:
+                return FakeResponse(url, status=404)
+            if url == final_script:
+                return default_get(original_script, **kwargs)
+            return default_get(url, **kwargs)
+
+        with patch.object(session, "get", side_effect=get) as mocked_get:
+            channels = load_rest_catalog_channels(
+                [config], session=session, continue_on_error=False
+            )
+
+        self.assertEqual([channel.id for channel in channels], ["catalog_1.sample-channel"])
+        self.assertEqual(mocked_get.call_args_list[1].args[0], final_script)
+        self.assertEqual(mocked_get.call_count, 3)
+
+    def test_reports_script_failures_without_exposing_values_or_querying_rest(self):
+        site_url = "https://example.test/"
+        missing_url = site_url + "missing.js?query=private-fixture"
+        config = ScriptDiscoveredCatalogConfig(id="catalog_1", site_url=site_url)
+        session = requests.Session()
+        page = FakeResponse(
+            site_url,
+            '<script src="missing.js?query=private-fixture"></script>'
+            '<script src="fallback.js"></script>'
+            '<script src="backend.js"></script>'
+            '<script src="key.js"></script>',
+        )
+        responses = {
+            site_url: page,
+            missing_url: FakeResponse(missing_url, status=404),
+            site_url + "fallback.js": FakeResponse(
+                site_url + "fallback.js",
+                "<html>Fallback body</html>",
+                content_type="text/html; charset=utf-8",
+            ),
+            site_url + "backend.js": FakeResponse(
+                site_url + "backend.js",
+                'const url = "https://project-ref.backend.example.test";'
+                'const key = "opaque-fictional-key";',
+            ),
+            site_url + "key.js": FakeResponse(
+                site_url + "key.js",
+                'const url = "https://unrecognized.example.test";'
+                'const key = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.signature_part";',
+            ),
+        }
+
+        def get(url, **kwargs):
+            return responses[url]
+
+        with session, patch.object(session, "get", side_effect=get) as mocked_get:
+            with self.assertLogs(
+                "live_stream_catalog.sources.script_discovered_catalog"
+            ) as log, self.assertRaises(DiscoveryError) as error:
+                load_rest_catalog_channels(
+                    [config], session=session, continue_on_error=False
+                )
+
+        self.assertEqual(
+            [call.args[0] for call in mocked_get.call_args_list],
+            list(responses),
+        )
+        self.assertIn(
+            "page_redirects=0, scripts=4, fetched=3, html=1, with_backend=1, with_key=1",
+            str(error.exception),
+        )
+        diagnostic = "\n".join(log.output)
+        self.assertIn("status=404", diagnostic)
+        for value in ("https://", "private-fixture", "eyJ", "opaque-fictional-key"):
+            self.assertNotIn(value, diagnostic)
 
 
 if __name__ == "__main__":
