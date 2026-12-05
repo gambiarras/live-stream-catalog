@@ -110,10 +110,12 @@ class ScriptDiscoveredCatalogConfig:
         )
 
 
-def _fetch_text(session: requests.Session, url: str, timeout: int) -> str:
+def _fetch_response(
+    session: requests.Session, url: str, timeout: int
+) -> requests.Response:
     response = session.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
     response.raise_for_status()
-    return response.text
+    return response
 
 
 def discover_script_urls(site_url: str, html: str) -> list[str]:
@@ -137,19 +139,36 @@ def discover_rest_catalog(
     session = session or requests.Session()
 
     try:
-        html = _fetch_text(session, site_url, timeout)
-        script_urls = discover_script_urls(site_url, html)
+        page = _fetch_response(session, site_url, timeout)
+        script_urls = discover_script_urls(page.url, page.text)
+        page_redirects = len(page.history)
         if not script_urls:
-            raise DiscoveryError("No script tags with src were found")
+            raise DiscoveryError(
+                f"No script tags with src were found (page_redirects={page_redirects})"
+            )
 
+        fetched = html_responses = with_backend = with_key = 0
         for script_url in script_urls:
             try:
-                js_content = _fetch_text(session, script_url, timeout)
+                script = _fetch_response(session, script_url, timeout)
             except requests.RequestException as exc:
-                logger.warning("Failed to inspect script url=%s error=%s", script_url, exc)
+                status = exc.response.status_code if exc.response is not None else None
+                logger.warning(
+                    "Failed to inspect script error_type=%s status=%s",
+                    type(exc).__name__,
+                    status,
+                )
                 continue
 
-            api_base_urls, anon_keys = extract_rest_catalog_config(js_content)
+            fetched += 1
+            media_type = script.headers.get("Content-Type", "").partition(";")[0]
+            html_responses += media_type.strip().casefold() in {
+                "text/html",
+                "application/xhtml+xml",
+            }
+            api_base_urls, anon_keys = extract_rest_catalog_config(script.text)
+            with_backend += bool(api_base_urls)
+            with_key += bool(anon_keys)
             if api_base_urls and anon_keys:
                 return DiscoveredRestCatalog(
                     site_url=site_url,
@@ -158,11 +177,15 @@ def discover_rest_catalog(
                     anon_key=anon_keys[0],
                 )
 
+        raise DiscoveryError(
+            "Could not find a REST catalog URL and anonymous API key "
+            f"(page_redirects={page_redirects}, scripts={len(script_urls)}, "
+            f"fetched={fetched}, html={html_responses}, "
+            f"with_backend={with_backend}, with_key={with_key})"
+        )
     finally:
         if owns_session:
             session.close()
-
-    raise DiscoveryError("Could not find a REST catalog URL and anonymous API key")
 
 
 def fetch_rest_catalog_rows(
@@ -361,11 +384,10 @@ def load_rest_catalog_channels(
             except Exception as exc:
                 observe_source("script_discovered:" + config.id, config.source_type, [],
                                complete=False, reason="discovery_error")
-                logger.exception(
-                    "Failed to load script-discovered catalog id=%s url=%s error=%s",
+                logger.error(
+                    "Failed to load script-discovered catalog id=%s error=%s",
                     config.id,
-                    config.site_url,
-                    exc,
+                    exc if isinstance(exc, DiscoveryError) else type(exc).__name__,
                 )
                 if not continue_on_error:
                     raise
