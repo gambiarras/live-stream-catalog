@@ -10,7 +10,8 @@ import requests
 from live_stream_catalog.local_config import resource_json, source_settings
 from live_stream_catalog.models import Channel
 from live_stream_catalog.models.channel import normalize_tags
-from live_stream_catalog.services.discovery import observe_source
+from live_stream_catalog.services.discovery import current_discovery, observe_source
+from live_stream_catalog.services.expiry import extract_expiry_from_stream_url
 from live_stream_catalog.sources.channel_contract import (
     as_bool,
     as_string_dict,
@@ -76,6 +77,10 @@ class DiscoveryError(RuntimeError):
     pass
 
 
+class MissingCatalogURL(ValueError):
+    pass
+
+
 @dataclass(slots=True, frozen=True)
 class ScriptDiscoveredCatalogConfig:
     id: str
@@ -95,7 +100,7 @@ class ScriptDiscoveredCatalogConfig:
         if site_url_env:
             site_url = os.environ.get(str(site_url_env), site_url)
         if not site_url:
-            raise ValueError(f"Missing configured REST catalog URL for id={data.get('id')}")
+            raise MissingCatalogURL(f"Missing configured REST catalog URL for id={data.get('id')}")
 
         return cls(
             id=data["id"],
@@ -349,9 +354,33 @@ def load_config_resource() -> list[ScriptDiscoveredCatalogConfig]:
     for item in resource_json(CONFIG_RESOURCE_NAME):
         try:
             configs.append(ScriptDiscoveredCatalogConfig.from_dict(item))
-        except ValueError as exc:
+        except MissingCatalogURL as exc:
             logger.info("Configured REST catalog disabled: %s", exc)
     return configs
+
+
+def _previous_static_channels(config: ScriptDiscoveredCatalogConfig) -> list[Channel]:
+    """Keep only public static candidates for this still-configured instance."""
+    context = current_discovery()
+    if context is None:
+        return []
+    instance = "script_discovered:" + config.id
+    return [
+        channel for channel in context.previous_channels
+        if channel.source_type == config.source_type
+        and channel.provider_id == config.provider_id
+        and channel.id.startswith(config.id + ".")
+        and channel._source_instance in {None, config.source_type, instance}
+        and channel.status == "resolved"
+        and not channel.removed
+        and channel.publishable_static
+        and not channel.requires_dynamic_resolution
+        and channel.delivery_mode == "direct"
+        and channel.expires_at is None
+        and channel.ttl_seconds is None
+        and channel.to_dict().get("stream_url")
+        and extract_expiry_from_stream_url(channel.stream_url)[0] is None
+    ]
 
 
 def load_rest_catalog_channels(
@@ -381,16 +410,39 @@ def load_rest_catalog_channels(
                     session=session,
                     timeout=config.timeout,
                 )
-            except Exception as exc:
-                observe_source("script_discovered:" + config.id, config.source_type, [],
-                               complete=False, reason="discovery_error")
+            except (
+                DiscoveryError,
+                requests.ConnectionError,
+                requests.Timeout,
+                requests.HTTPError,
+                requests.TooManyRedirects,
+                requests.exceptions.JSONDecodeError,
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ContentDecodingError,
+            ) as exc:
+                status = (
+                    exc.response.status_code
+                    if isinstance(exc, requests.HTTPError) and exc.response is not None
+                    else None
+                )
+                denied = status is not None and 400 <= status < 500 and status not in (408, 429)
+                retained = (
+                    _previous_static_channels(config) if continue_on_error and not denied else []
+                )
+                observe_source(
+                    "script_discovered:" + config.id, config.source_type, retained,
+                    origin="retained" if retained else "fresh", complete=False,
+                    reason="discovery_error",
+                )
                 logger.error(
-                    "Failed to load script-discovered catalog id=%s error=%s",
+                    "Failed to load script-discovered catalog id=%s error=%s retained=%s",
                     config.id,
                     exc if isinstance(exc, DiscoveryError) else type(exc).__name__,
+                    len(retained),
                 )
                 if not continue_on_error:
                     raise
+                channels.extend(retained)
                 continue
 
             found = list(

@@ -1,10 +1,21 @@
 from tests import fixture_config  # noqa: F401
 
+import json
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 import requests
 
+from live_stream_catalog.config import AppConfig
+from live_stream_catalog.io.catalog_state_store import (
+    CatalogSnapshot,
+    private_state_path,
+    save_private_state,
+)
+from live_stream_catalog.services.build import run_build
 from live_stream_catalog.sources.script_discovered_catalog import (
     DiscoveryError,
     DiscoveredRestCatalog,
@@ -177,6 +188,90 @@ class ScriptDiscoveredCatalogTest(unittest.TestCase):
         self.assertEqual(channels[0].source_type, "script_discovered")
         self.assertEqual(channels[0].tvg_id, "SampleChannel.br")
         self.assertEqual(channels[0].status, "resolved")
+
+    def test_build_isolates_failed_instance_and_retries_without_renewing_stale_data(self):
+        adapter = "live_stream_catalog.sources.script_discovered_catalog"
+        loader = "live_stream_catalog.sources.loader"
+        configs = [
+            ScriptDiscoveredCatalogConfig(id="aux", site_url="https://aux.example.test/"),
+            ScriptDiscoveredCatalogConfig(
+                id="other", site_url="https://example.test/", provider_id="other"
+            ),
+        ]
+        old = row_to_channel(
+            {"id": "old", "stream_url": "https://media.example.test/old.m3u8"},
+            source_type="script_discovered", provider_id="rest_catalog", id_prefix="aux",
+        )
+        instance = "script_discovered:aux"
+        observed = "2026-01-01T00:00:00+00:00"
+        previous = CatalogSnapshot([
+            old,
+            replace(old, id="aux.foreign", provider_id="foreign"),
+            replace(old, id="aux.wrong", _source_instance="script_discovered:other"),
+            replace(old, id="aux.private", request_headers={"Cookie": "private"}),
+            replace(old, id="aux.dynamic", requires_dynamic_resolution=True),
+            replace(old, id="aux.removed", removed=True),
+            replace(old, id="aux.expired", expires_at=observed),
+            replace(old, id="aux.signed", stream_url="https://media.example.test/live?exp=1"),
+        ], {instance: {"observed_at": observed}})
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch(loader + ".load_configured_addon_catalogs", return_value=[]),
+            patch(loader + ".load_configured_json_catalogs", return_value=[]),
+            patch(loader + ".load_configured_directory_catalog", return_value=[]),
+            patch(loader + ".load_video_platform_live_discovery_channels", return_value=[]),
+            patch(loader + ".get_resource_registry", return_value=[]),
+            patch(adapter + ".load_config_resource", return_value=configs),
+            patch(adapter + ".requests.Session", return_value=FakeSession()),
+            patch(adapter + ".discover_rest_catalog") as discover,
+        ):
+            root = Path(directory)
+            config = AppConfig(root / "channels.json", root / "meta.json", "INFO", 1, "best", 900)
+            state = private_state_path(config.output_path)
+            good = DiscoveredRestCatalog("", "", "https://project-ref.backend.example.test", "")
+            denied = requests.HTTPError(response=FakeResponse("", status=403))
+            for failure, keep in (
+                (DiscoveryError("missing scripts"), True),
+                (denied, False),
+                (requests.Timeout(), True),
+            ):
+                save_private_state(state, previous)
+                discover.side_effect = [failure, good]
+                with self.subTest(reason=type(failure).__name__), self.assertLogs(level="ERROR"):
+                    run_build(config)
+                rows = json.loads(config.output_path.read_text())
+                meta = json.loads(config.meta_output_path.read_text())
+                expected = ["other.sample-channel"]
+                if keep:
+                    expected.insert(0, "aux.old")
+                self.assertEqual([row["id"] for row in rows], expected)
+                self.assertEqual(meta["total_channels"], len(expected))
+                sources = meta["diagnostics"]["sources"]
+                self.assertTrue(sources["script_discovered:other"]["complete"])
+                self.assertFalse(sources[instance]["complete"])
+                self.assertEqual(sources[instance]["channels"], int(keep))
+                self.assertEqual(sources[instance]["reason"], "discovery_error")
+                if keep:
+                    self.assertEqual(sources[instance]["origin"], "retained")
+                    self.assertEqual(sources[instance]["observed_at"], observed)
+
+            discover.side_effect = [good, good]
+            run_build(config)
+            rows = json.loads(config.output_path.read_text())
+            self.assertEqual(
+                [row["id"] for row in rows], ["aux.sample-channel", "other.sample-channel"]
+            )
+            meta = json.loads(config.meta_output_path.read_text())
+            self.assertTrue(meta["diagnostics"]["sources"][instance]["complete"])
+
+    def test_optional_discovery_does_not_hide_config_or_programming_errors(self):
+        adapter = "live_stream_catalog.sources.script_discovered_catalog"
+        item = {"id": "aux", "site_url": "https://example.test/", "timeout": "bad"}
+        with patch(adapter + ".resource_json", return_value=[item]), self.assertRaises(ValueError):
+            load_config_resource()
+        config = ScriptDiscoveredCatalogConfig(id="aux", site_url="https://example.test/")
+        with patch(adapter + ".discover_rest_catalog", side_effect=TypeError), self.assertRaises(TypeError):
+            load_rest_catalog_channels([config], session=FakeSession(), continue_on_error=True)
 
     def test_loads_catalog_after_page_redirect_with_relative_script(self):
         site_url = "https://example.test/"

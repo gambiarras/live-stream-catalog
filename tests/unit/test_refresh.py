@@ -1,12 +1,16 @@
 from tests import fixture_config  # noqa: F401
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from live_stream_catalog.config import AppConfig
 from live_stream_catalog.models import Channel
 from live_stream_catalog.services.catalog_state import carry_previous_resolution
+from live_stream_catalog.services.discovery import DiscoveryCache, DiscoveryContext, discovery_scope
 from live_stream_catalog.services.refresh import _load_dynamic_channels
+from live_stream_catalog.sources.script_discovered_catalog import DiscoveryError
 
 
 class RefreshTest(unittest.TestCase):
@@ -136,7 +140,8 @@ class RefreshTest(unittest.TestCase):
             min_ttl_seconds=1800,
         )
         existing_script = Channel(
-            id="script.old",
+            id="rest_catalog_1.old",
+            provider_id="rest_catalog_1",
             name="Existing Script",
             source_url="https://media.example.test/old.m3u8",
             logo="",
@@ -154,16 +159,39 @@ class RefreshTest(unittest.TestCase):
             source_type="video_platform",
         )
 
-        with patch(
-            "live_stream_catalog.services.refresh.load_video_platform_live_discovery_channels",
-            return_value=[new_video_platform],
-        ), patch(
-            "live_stream_catalog.services.refresh.load_configured_rest_catalogs",
-            side_effect=RuntimeError("boom"),
-        ), self.assertLogs("live_stream_catalog.services.refresh", level="ERROR"):
+        adapter = "live_stream_catalog.sources.script_discovered_catalog"
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            discovery_scope(DiscoveryContext(
+                DiscoveryCache(Path(directory)), previous_channels=[existing_script]
+            )) as context,
+            patch.dict("os.environ", {"LIVE_REST_CATALOG_URL": "https://example.test/"}),
+            patch(
+                "live_stream_catalog.services.refresh.load_video_platform_live_discovery_channels",
+                return_value=[new_video_platform],
+            ),
+            patch(adapter + ".discover_rest_catalog", side_effect=DiscoveryError("unavailable")),
+            self.assertLogs(adapter, level="ERROR"),
+        ):
             channels = _load_dynamic_channels(config, [existing_script])
+            observation = context.observations["script_discovered:rest_catalog_1"]
+            self.assertFalse(observation["complete"])
+            self.assertEqual(observation["origin"], "retained")
 
         self.assertEqual(channels, [new_video_platform, existing_script])
+
+        with (
+            patch(
+                "live_stream_catalog.services.refresh.load_video_platform_live_discovery_channels",
+                return_value=[],
+            ),
+            patch(
+                "live_stream_catalog.services.refresh.load_configured_rest_catalogs",
+                side_effect=ValueError("invalid configuration"),
+            ),
+            self.assertRaisesRegex(ValueError, "invalid configuration"),
+        ):
+            _load_dynamic_channels(config, [existing_script])
 
     def test_carries_previous_resolution_for_rediscovered_dynamic_channels(self):
         previous = Channel(

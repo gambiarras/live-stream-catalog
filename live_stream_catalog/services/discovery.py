@@ -141,6 +141,7 @@ class DiscoveryContext:
     cache: DiscoveryCache
     previous_observations: dict[str, Any] = field(default_factory=dict)
     observations: dict[str, Any] = field(default_factory=dict)
+    previous_channels: list[Channel] = field(default_factory=list, repr=False)
 
     def observe(
         self,

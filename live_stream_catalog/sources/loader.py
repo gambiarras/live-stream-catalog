@@ -82,7 +82,7 @@ def load_catalog(default_resolution: str = "best", *,
     channels.extend(
         load_configured_rest_catalogs(
             default_resolution=default_resolution,
-            continue_on_error=False,
+            continue_on_error=True,
         )
     )
 

@@ -61,11 +61,15 @@ def prepare_catalog_run(config: AppConfig) -> CatalogRun:
             "Private catalog storage must not collide with a publication path"
         )
     snapshot = load_private_state(path, default_resolution=config.default_resolution)
+    # Only private snapshots preserve the full access context of a transport.
+    previous_channels = snapshot.channels if snapshot is not None else []
     if snapshot is None:
         snapshot = CatalogSnapshot(
             load_channels_file(config.output_path, config.default_resolution)
         )
-    context = DiscoveryContext(DiscoveryCache(cache_root), snapshot.discovery)
+    context = DiscoveryContext(
+        DiscoveryCache(cache_root), snapshot.discovery, previous_channels=previous_channels
+    )
     return CatalogRun(
         config,
         path,
