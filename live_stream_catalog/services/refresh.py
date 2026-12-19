@@ -121,19 +121,12 @@ def _load_dynamic_channels(
                          type(exc).__name__)
             dynamic_channels.extend(_current_channels_by_source(current_channels, VIDEO_PLATFORM_SOURCE_TYPE))
 
-    try:
-        dynamic_channels.extend(
-            load_configured_rest_catalogs(
-                default_resolution=config.default_resolution,
-                continue_on_error=False,
-            )
+    dynamic_channels.extend(
+        load_configured_rest_catalogs(
+            default_resolution=config.default_resolution,
+            continue_on_error=True,
         )
-    except Exception as exc:
-        logger.exception(
-            "Failed to refresh script-discovered catalogs, keeping existing channels error=%s",
-            exc,
-        )
-        dynamic_channels.extend(_current_channels_by_source(current_channels, SCRIPT_DISCOVERED_SOURCE_TYPE))
+    )
 
     return dynamic_channels
 
