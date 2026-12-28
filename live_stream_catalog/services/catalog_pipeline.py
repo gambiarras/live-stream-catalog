@@ -68,7 +68,10 @@ def prepare_catalog_run(config: AppConfig) -> CatalogRun:
             load_channels_file(config.output_path, config.default_resolution)
         )
     context = DiscoveryContext(
-        DiscoveryCache(cache_root), snapshot.discovery, previous_channels=previous_channels
+        DiscoveryCache(cache_root),
+        snapshot.discovery,
+        previous_channels=previous_channels,
+        previous_schedule=snapshot.schedule,
     )
     return CatalogRun(
         config,
@@ -152,10 +155,12 @@ def finish_catalog_run(
         "publication": {"withheld_by_reason": dict(sorted(reasons.items()))},
     }
     save_private_state(
-        run.state_path, CatalogSnapshot(channels, run.discovery.observations)
+        run.state_path,
+        CatalogSnapshot(channels, run.discovery.observations, run.discovery.schedule),
     )
     write_json_atomic(run.config.output_path, payload)
-    digest = hashlib.sha256(run.config.output_path.read_bytes()).hexdigest()
+    with run.config.output_path.open("rb") as catalog:
+        digest = hashlib.file_digest(catalog, "sha256").hexdigest()
     metadata = build_run_metadata(
         channels,
         catalog_sha256=digest,

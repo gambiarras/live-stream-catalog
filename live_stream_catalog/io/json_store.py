@@ -14,14 +14,35 @@ def load_channels_file(path: Path, default_resolution: str = "best") -> list[Cha
     return [Channel.from_dict(item, default_resolution=default_resolution) for item in raw]
 
 
-def write_json_atomic(path: Path, payload: list[dict] | dict) -> None:
+class JsonSizeLimitExceeded(ValueError):
+    """The encoded private snapshot cannot be read back within its size limit."""
+
+
+def write_json_atomic(
+    path: Path, payload: list[dict] | dict, *, private_max_bytes: int | None = None
+) -> None:
+    # Public artifacts retain their stable pretty-printed representation.
+    compact = None
+    if private_max_bytes is not None:
+        compact = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(compact) > private_max_bytes:
+            raise JsonSizeLimitExceeded("Private JSON exceeds its configured safety limit")
+
     path.parent.mkdir(parents=True, exist_ok=True)
 
     temp_path: Path | None = None
     try:
-        with NamedTemporaryFile("w", delete=False, encoding="utf-8", dir=path.parent) as tmp:
+        with NamedTemporaryFile(
+            "w" if compact is None else "wb",
+            delete=False,
+            encoding="utf-8" if compact is None else None,
+            dir=path.parent,
+        ) as tmp:
             temp_path = Path(tmp.name)
-            json.dump(payload, tmp, ensure_ascii=False, indent=2)
+            if compact is None:
+                json.dump(payload, tmp, ensure_ascii=False, indent=2)
+            else:
+                tmp.write(compact)
             tmp.flush()
             os.fsync(tmp.fileno())
         temp_path.replace(path)

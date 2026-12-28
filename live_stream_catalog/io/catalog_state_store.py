@@ -21,6 +21,7 @@ MAX_CHANNELS = 20_000
 class CatalogSnapshot:
     channels: list[Channel]
     discovery: dict[str, Any] = field(default_factory=dict)
+    schedule: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def private_state_path(output: Path) -> Path:
@@ -53,7 +54,8 @@ def load_private_state(
         observations = payload.get("discovery", {})
         if not isinstance(observations, dict):
             raise TypeError("Invalid state discovery inventory")
-        return CatalogSnapshot(channels, observations)
+        schedule = payload.get("schedule", {})
+        return CatalogSnapshot(channels, observations, schedule if isinstance(schedule, dict) else {})
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         logger.warning(
             "Ignoring invalid private catalog state; using the compatible public snapshot"
@@ -62,17 +64,15 @@ def load_private_state(
 
 
 def save_private_state(path: Path, snapshot: CatalogSnapshot) -> None:
+    if len(snapshot.channels) > MAX_CHANNELS:
+        raise ValueError("Private catalog state exceeds its configured safety limit")
     payload = {
         "version": STATE_VERSION,
         "saved_at": utc_now().isoformat(),
         "channels": [channel.to_state_dict() for channel in snapshot.channels],
         "discovery": snapshot.discovery,
+        "schedule": snapshot.schedule,
     }
-    if (
-        len(snapshot.channels) > MAX_CHANNELS
-        or len(json.dumps(payload).encode()) > MAX_STATE_BYTES
-    ):
-        raise ValueError("Private catalog state exceeds its configured safety limit")
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    write_json_atomic(path, payload)
+    write_json_atomic(path, payload, private_max_bytes=MAX_STATE_BYTES)
     path.chmod(0o600)

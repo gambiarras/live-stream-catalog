@@ -35,7 +35,7 @@ def is_video_platform_rate_limit(exc: Exception) -> bool:
     )
 
 
-def _retry_after(exc: Exception, now: datetime) -> int:
+def retry_after_seconds(exc: Exception, now: datetime) -> int:
     """Read Retry-After from bounded exception chains when exposed by clients."""
     current: BaseException | None = exc
     for _ in range(8):
@@ -117,7 +117,7 @@ class VideoPlatformRequestPolicy:
         self.strikes = min(4, self.strikes + 1)
         delay = max(
             min(MAX_DELAY, INITIAL_DELAY * 2 ** (self.strikes - 1)),
-            _retry_after(exc, now),
+            retry_after_seconds(exc, now),
         )
         self.blocked_until = now + timedelta(seconds=delay)
         if self.state_file:

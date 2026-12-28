@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from live_stream_catalog.io.json_store import write_json_atomic
+from live_stream_catalog.io.json_store import JsonSizeLimitExceeded, write_json_atomic
 from live_stream_catalog.models import Channel
 from live_stream_catalog.services.expiry import utc_now
 
@@ -114,6 +114,9 @@ class DiscoveryCache:
     def write(
         self, instance: str, fingerprint: str, channels: list[Channel], observed_at: str
     ) -> None:
+        if len(channels) > MAX_CACHE_CHANNELS:
+            logger.warning("Discovery snapshot exceeds its private cache limit")
+            return
         payload = {
             "version": CACHE_VERSION,
             "fingerprint": fingerprint,
@@ -121,17 +124,13 @@ class DiscoveryCache:
             "complete": True,
             "channels": [channel.to_state_dict() for channel in channels],
         }
-        if (
-            len(channels) > MAX_CACHE_CHANNELS
-            or len(json.dumps(payload).encode()) > MAX_FILE_BYTES
-        ):
-            logger.warning("Discovery snapshot exceeds its private cache limit")
-            return
         try:
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            write_json_atomic(self.path(instance), payload)
+            write_json_atomic(self.path(instance), payload, private_max_bytes=MAX_FILE_BYTES)
             self.path(instance).chmod(0o600)
             self.prune()
+        except JsonSizeLimitExceeded:
+            logger.warning("Discovery snapshot exceeds its private cache limit")
         except OSError:
             logger.warning("Could not persist private discovery snapshot")
 
@@ -142,6 +141,9 @@ class DiscoveryContext:
     previous_observations: dict[str, Any] = field(default_factory=dict)
     observations: dict[str, Any] = field(default_factory=dict)
     previous_channels: list[Channel] = field(default_factory=list, repr=False)
+    # Configuration fingerprints are private. Never add these to observations.
+    previous_schedule: dict[str, Any] = field(default_factory=dict, repr=False)
+    schedule: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def observe(
         self,

@@ -1,17 +1,26 @@
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urldefrag, urlencode, urljoin
 
 import requests
 
 from live_stream_catalog.local_config import resource_json, source_settings
 from live_stream_catalog.models import Channel
 from live_stream_catalog.models.channel import normalize_tags
-from live_stream_catalog.services.discovery import current_discovery, observe_source
-from live_stream_catalog.services.expiry import extract_expiry_from_stream_url
+from live_stream_catalog.services.discovery import (
+    configuration_fingerprint,
+    current_discovery,
+    observe_source,
+)
+from live_stream_catalog.services.expiry import (
+    extract_expiry_from_stream_url,
+    parse_iso_datetime,
+    utc_now,
+)
+from live_stream_catalog.services.video_platform_policy import retry_after_seconds
 from live_stream_catalog.sources.channel_contract import (
     as_bool,
     as_string_dict,
@@ -74,7 +83,13 @@ class DiscoveredRestCatalog:
 
 
 class DiscoveryError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+def _denied(status: int | None) -> bool:
+    return status is not None and 400 <= status < 500 and status not in (408, 429)
 
 
 class MissingCatalogURL(ValueError):
@@ -126,7 +141,8 @@ def _fetch_response(
 def discover_script_urls(site_url: str, html: str) -> list[str]:
     parser = ScriptParser()
     parser.feed(html)
-    return [urljoin(site_url, src) for src in parser.scripts]
+    # Browsers do not transmit URL fragments. Keep distinct query versions.
+    return list(dict.fromkeys(urldefrag(urljoin(site_url, src)).url for src in parser.scripts))
 
 
 def extract_rest_catalog_config(js_content: str) -> tuple[list[str], list[str]]:
@@ -153,11 +169,22 @@ def discover_rest_catalog(
             )
 
         fetched = html_responses = with_backend = with_key = 0
+        failure_status = None
         for script_url in script_urls:
             try:
                 script = _fetch_response(session, script_url, timeout)
             except requests.RequestException as exc:
                 status = exc.response.status_code if exc.response is not None else None
+                # A missing versioned asset does not withdraw the catalog.
+                # Access denials still prohibit retention, as do 404s on the
+                # catalog page itself or its inventory endpoint.
+                if _denied(status) and status != 404:
+                    failure_status = status
+                elif status == 429:
+                    # Do not keep requesting scripts after a rate limit.
+                    if not _denied(failure_status):
+                        raise
+                    break
                 logger.warning(
                     "Failed to inspect script error_type=%s status=%s",
                     type(exc).__name__,
@@ -186,7 +213,8 @@ def discover_rest_catalog(
             "Could not find a REST catalog URL and anonymous API key "
             f"(page_redirects={page_redirects}, scripts={len(script_urls)}, "
             f"fetched={fetched}, html={html_responses}, "
-            f"with_backend={with_backend}, with_key={with_key})"
+            f"with_backend={with_backend}, with_key={with_key})",
+            status=failure_status,
         )
     finally:
         if owns_session:
@@ -221,6 +249,12 @@ def fetch_rest_catalog_rows(
         payload = response.json()
         if not isinstance(payload, list):
             raise DiscoveryError("REST catalog response is not a JSON list")
+        for row in payload:
+            if not isinstance(row, dict):
+                raise DiscoveryError("REST catalog contains an invalid row")
+            stream = row.get("stream_url") or row.get("url")
+            if stream is not None and not isinstance(stream, str):
+                raise DiscoveryError("REST catalog contains an invalid transport")
         return payload
 
     finally:
@@ -383,6 +417,53 @@ def _previous_static_channels(config: ScriptDiscoveredCatalogConfig) -> list[Cha
     ]
 
 
+# One ordinary failure still permits the next scheduled refresh. Consecutive
+# failures back off per instance, never postponing a probe by more than 4 hours.
+_RETRY_SECONDS = (0, 3600, 7200, 14400)
+
+
+@dataclass(slots=True)
+class _RetryState:
+    fingerprint: str
+    failures: int = 0
+    failed_at: str | None = None
+    delay: int = 0
+
+    def restore(self, previous: dict) -> bool:
+        """Return True only while an existing, bounded cooldown is active."""
+        failed = parse_iso_datetime(previous.get("failed_at"))
+        failures, delay = previous.get("failures"), previous.get("delay")
+        if (
+            failed is None
+            or failed.tzinfo is None
+            or type(failures) is not int
+            or not 1 <= failures <= len(_RETRY_SECONDS)
+            or type(delay) is not int
+            or not 0 <= delay <= _RETRY_SECONDS[-1]
+        ):
+            return False
+        elapsed = (utc_now() - failed).total_seconds()
+        if not 0 <= elapsed <= 86400:
+            return False
+        self.failures = failures
+        self.failed_at = failed.isoformat()
+        self.delay = delay
+        return elapsed < delay
+
+    def block(self, exc: Exception, status: int | None) -> None:
+        now = utc_now()
+        self.failures = min(len(_RETRY_SECONDS), self.failures + 1)
+        self.failed_at = now.isoformat()
+        self.delay = min(
+            _RETRY_SECONDS[-1],
+            max(
+                _RETRY_SECONDS[self.failures - 1],
+                3600 if status == 429 else 0,
+                retry_after_seconds(exc, now),
+            ),
+        )
+
+
 def load_rest_catalog_channels(
     configs: list[ScriptDiscoveredCatalogConfig],
     default_resolution: str = "best",
@@ -394,7 +475,31 @@ def load_rest_catalog_channels(
     channels: list[Channel] = []
 
     try:
+        context = current_discovery()
         for config in configs:
+            instance = "script_discovered:" + config.id
+            retry = _RetryState(configuration_fingerprint({
+                **asdict(config), "default_resolution": default_resolution,
+            }))
+            can_retain = continue_on_error and context is not None
+            if context:
+                previous = context.previous_schedule.get(instance)
+                # Legacy snapshots still use the strict static eligibility checks.
+                if previous is not None:
+                    can_retain = (
+                        can_retain and isinstance(previous, dict)
+                        and previous.get("fingerprint") == retry.fingerprint
+                    )
+                    if can_retain and retry.restore(previous):
+                        retained = _previous_static_channels(config)
+                        context.schedule[instance] = asdict(retry)
+                        observe_source(
+                            instance, config.source_type, retained,
+                            origin="deferred", complete=False, reason="discovery_cooldown",
+                        )
+                        channels.extend(retained)
+                        continue
+                context.schedule[instance] = {"fingerprint": retry.fingerprint}
             try:
                 catalog = discover_rest_catalog(
                     config.site_url,
@@ -425,19 +530,24 @@ def load_rest_catalog_channels(
                     if isinstance(exc, requests.HTTPError) and exc.response is not None
                     else None
                 )
-                denied = status is not None and 400 <= status < 500 and status not in (408, 429)
+                if isinstance(exc, DiscoveryError):
+                    status = exc.status
+                if context and continue_on_error and not _denied(status):
+                    retry.block(exc, status)
+                    context.schedule[instance] = asdict(retry)
                 retained = (
-                    _previous_static_channels(config) if continue_on_error and not denied else []
+                    _previous_static_channels(config) if can_retain and not _denied(status) else []
                 )
                 observe_source(
-                    "script_discovered:" + config.id, config.source_type, retained,
+                    instance, config.source_type, retained,
                     origin="retained" if retained else "fresh", complete=False,
                     reason="discovery_error",
                 )
                 logger.error(
-                    "Failed to load script-discovered catalog id=%s error=%s retained=%s",
+                    "Failed to load script-discovered catalog id=%s error=%s status=%s retained=%s",
                     config.id,
                     exc if isinstance(exc, DiscoveryError) else type(exc).__name__,
+                    status,
                     len(retained),
                 )
                 if not continue_on_error:
@@ -456,7 +566,7 @@ def load_rest_catalog_channels(
                 for row in rows
                 if not is_explicit_adult(row)
             )
-            observe_source("script_discovered:" + config.id, config.source_type, found,
+            observe_source(instance, config.source_type, found,
                            reason="discovered" if found else "empty")
             channels.extend(found)
 
