@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-29T00:00:07.793713+00:00",
-  "total_channels": 192,
-  "resolved_channels": 185,
+  "generated_at": "2026-12-29T15:00:07.479877+00:00",
+  "total_channels": 193,
+  "resolved_channels": 166,
   "offline_channels": 2,
   "removed_channels": 0,
-  "error_channels": 3,
-  "min_ttl_seconds": 21598,
-  "max_ttl_seconds": 21599,
+  "error_channels": 23,
+  "min_ttl_seconds": null,
+  "max_ttl_seconds": null,
   "contract_version": 1,
-  "catalog_sha256": "957e0286e3f29e24bdfc97364b4a830bbd4ea6c5bbf55caaa37dfa6b4599cba5",
+  "catalog_sha256": "2d77dee76e1b4d533503464312e237cc86680576e74b1e2d69c24cf7f418cd89",
   "source_counts": {
     "video_platform": {
-      "channels": 22,
-      "resolved": 19,
-      "public_transports": 19
+      "channels": 23,
+      "resolved": 0,
+      "public_transports": 0
     },
     "live_platform": {
       "channels": 1,
@@ -49,7 +49,7 @@
         "complete": true,
         "reason": "discovered",
         "channels": 6,
-        "observed_at": "2026-12-29T00:00:06.446199+00:00"
+        "observed_at": "2026-12-29T15:00:06.075856+00:00"
       },
       "video_platform:BRCartoonNetworkvideos.br": {
         "source_type": "video_platform",
@@ -57,7 +57,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T23:30:11.927051+00:00"
+        "observed_at": "2026-12-29T07:30:12.772362+00:00"
       },
       "video_platform:Caze.tv": {
         "source_type": "video_platform",
@@ -65,7 +65,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:06.680481+00:00"
+        "observed_at": "2026-12-29T07:30:07.884452+00:00"
       },
       "video_platform:classic-mr-bean.tv": {
         "source_type": "video_platform",
@@ -73,7 +73,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:14.741610+00:00"
+        "observed_at": "2026-12-29T07:30:15.502755+00:00"
       },
       "video_platform:CNNbrasil.tv": {
         "source_type": "video_platform",
@@ -81,7 +81,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:13.522258+00:00"
+        "observed_at": "2026-12-29T07:30:14.437896+00:00"
       },
       "video_platform:DiarioTVTeresopolis.br": {
         "source_type": "video_platform",
@@ -89,15 +89,23 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T23:30:11.482123+00:00"
+        "observed_at": "2026-12-29T07:30:12.212435+00:00"
+      },
+      "directory_catalog": {
+        "source_type": "directory_catalog",
+        "origin": "cache",
+        "complete": false,
+        "reason": "not_due_in_refresh",
+        "channels": 4,
+        "observed_at": "2026-12-29T03:05:18.849200+00:00"
       },
       "video_platform:JovemPanNews.br": {
         "source_type": "video_platform",
         "origin": "deferred",
         "complete": false,
         "reason": "rate_limited",
-        "channels": 2,
-        "observed_at": "2026-12-28T23:30:09.180922+00:00"
+        "channels": 1,
+        "observed_at": "2026-12-29T07:30:10.087062+00:00"
       },
       "video_platform:mr-bean.tv": {
         "source_type": "video_platform",
@@ -105,7 +113,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T23:30:15.102325+00:00"
+        "observed_at": "2026-12-29T07:30:15.912193+00:00"
       },
       "video_platform:NBABrasil.tv": {
         "source_type": "video_platform",
@@ -113,7 +121,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:07.554737+00:00"
+        "observed_at": "2026-12-29T07:30:08.660620+00:00"
       },
       "video_platform:pica-pau.br": {
         "source_type": "video_platform",
@@ -121,7 +129,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T23:30:12.389569+00:00"
+        "observed_at": "2026-12-29T07:30:13.260662+00:00"
       },
       "video_platform:PowerRangersTV.br": {
         "source_type": "video_platform",
@@ -129,7 +137,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:10.713135+00:00"
+        "observed_at": "2026-12-29T07:30:11.451305+00:00"
       },
       "video_platform:RecordNews.br": {
         "source_type": "video_platform",
@@ -137,7 +145,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:10.035085+00:00"
+        "observed_at": "2026-12-29T07:30:10.756579+00:00"
       },
       "video_platform:SantuarioNacionaldeAparecida.tv": {
         "source_type": "video_platform",
@@ -145,7 +153,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:14.302929+00:00"
+        "observed_at": "2026-12-29T07:30:15.161620+00:00"
       },
       "video_platform:SBTNacional.br": {
         "source_type": "video_platform",
@@ -153,7 +161,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:08.372146+00:00"
+        "observed_at": "2026-12-29T07:30:09.388003+00:00"
       },
       "video_platform:tres-espias-demais.br": {
         "source_type": "video_platform",
@@ -161,7 +169,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 3,
-        "observed_at": "2026-12-28T23:30:12.743165+00:00"
+        "observed_at": "2026-12-29T07:30:13.699835+00:00"
       },
       "video_platform:tvc-youtube.tv": {
         "source_type": "video_platform",
@@ -169,7 +177,7 @@
         "complete": false,
         "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T23:30:15.539310+00:00"
+        "observed_at": "2026-12-29T07:30:16.327232+00:00"
       },
       "script_discovered:rest_catalog_1": {
         "source_type": "script_discovered",
@@ -185,15 +193,7 @@
         "complete": false,
         "reason": "not_due_in_refresh",
         "channels": 1,
-        "observed_at": "2026-12-28T21:05:07.899599+00:00"
-      },
-      "directory_catalog": {
-        "source_type": "directory_catalog",
-        "origin": "cache",
-        "complete": false,
-        "reason": "not_due_in_refresh",
-        "channels": 4,
-        "observed_at": "2026-12-28T15:05:09.525693+00:00"
+        "observed_at": "2026-12-29T09:05:06.086311+00:00"
       },
       "game_platform": {
         "source_type": "game_platform",
@@ -201,17 +201,17 @@
         "complete": false,
         "reason": "not_due_in_refresh",
         "channels": 1,
-        "observed_at": "2026-12-28T21:05:07.899394+00:00"
+        "observed_at": "2026-12-29T09:05:06.086146+00:00"
       }
     },
     "resolution": {
-      "kept": 185,
-      "attempted": 7
+      "kept": 166,
+      "attempted": 27
     },
     "publication": {
       "withheld_by_reason": {
         "not_resolved": 4,
-        "rate_limited": 3,
+        "rate_limited": 23,
         "restricted_transport": 6
       }
     }
