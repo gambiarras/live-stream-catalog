@@ -1,19 +1,19 @@
 {
-  "generated_at": "2026-12-28T19:30:19.546289+00:00",
-  "total_channels": 193,
-  "resolved_channels": 188,
-  "offline_channels": 3,
+  "generated_at": "2026-12-29T00:00:07.793713+00:00",
+  "total_channels": 192,
+  "resolved_channels": 185,
+  "offline_channels": 2,
   "removed_channels": 0,
-  "error_channels": 0,
+  "error_channels": 3,
   "min_ttl_seconds": 21598,
   "max_ttl_seconds": 21599,
   "contract_version": 1,
-  "catalog_sha256": "7a47c9c56a648b134a96a3adb7b508599d453d784d441d188e9ec2d24665558a",
+  "catalog_sha256": "957e0286e3f29e24bdfc97364b4a830bbd4ea6c5bbf55caaa37dfa6b4599cba5",
   "source_counts": {
     "video_platform": {
-      "channels": 23,
-      "resolved": 22,
-      "public_transports": 22
+      "channels": 22,
+      "resolved": 19,
+      "public_transports": 19
     },
     "live_platform": {
       "channels": 1,
@@ -49,133 +49,133 @@
         "complete": true,
         "reason": "discovered",
         "channels": 6,
-        "observed_at": "2026-12-28T19:30:05.499731+00:00"
-      },
-      "video_platform:Caze.tv": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 1,
-        "observed_at": "2026-12-28T19:30:06.458766+00:00"
-      },
-      "video_platform:NBABrasil.tv": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 1,
-        "observed_at": "2026-12-28T19:30:07.244451+00:00"
-      },
-      "video_platform:SBTNacional.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 1,
-        "observed_at": "2026-12-28T19:30:07.970238+00:00"
-      },
-      "video_platform:JovemPanNews.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 2,
-        "observed_at": "2026-12-28T19:30:08.698140+00:00"
-      },
-      "video_platform:RecordNews.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 2,
-        "observed_at": "2026-12-28T19:30:09.482948+00:00"
-      },
-      "video_platform:PowerRangersTV.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 1,
-        "observed_at": "2026-12-28T19:30:10.283317+00:00"
-      },
-      "video_platform:DiarioTVTeresopolis.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 2,
-        "observed_at": "2026-12-28T19:30:11.023662+00:00"
+        "observed_at": "2026-12-29T00:00:06.446199+00:00"
       },
       "video_platform:BRCartoonNetworkvideos.br": {
         "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T19:30:11.473858+00:00"
+        "observed_at": "2026-12-28T23:30:11.927051+00:00"
       },
-      "video_platform:pica-pau.br": {
+      "video_platform:Caze.tv": {
         "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 2,
-        "observed_at": "2026-12-28T19:30:11.886817+00:00"
-      },
-      "video_platform:tres-espias-demais.br": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 3,
-        "observed_at": "2026-12-28T19:30:12.281618+00:00"
-      },
-      "video_platform:CNNbrasil.tv": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T19:30:13.116789+00:00"
-      },
-      "video_platform:SantuarioNacionaldeAparecida.tv": {
-        "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
-        "channels": 1,
-        "observed_at": "2026-12-28T19:30:13.922263+00:00"
+        "observed_at": "2026-12-28T23:30:06.680481+00:00"
       },
       "video_platform:classic-mr-bean.tv": {
         "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T19:30:14.297104+00:00"
+        "observed_at": "2026-12-28T23:30:14.741610+00:00"
+      },
+      "video_platform:CNNbrasil.tv": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:13.522258+00:00"
+      },
+      "video_platform:DiarioTVTeresopolis.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 2,
+        "observed_at": "2026-12-28T23:30:11.482123+00:00"
+      },
+      "video_platform:JovemPanNews.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 2,
+        "observed_at": "2026-12-28T23:30:09.180922+00:00"
       },
       "video_platform:mr-bean.tv": {
         "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
         "channels": 2,
-        "observed_at": "2026-12-28T19:30:14.724861+00:00"
+        "observed_at": "2026-12-28T23:30:15.102325+00:00"
+      },
+      "video_platform:NBABrasil.tv": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:07.554737+00:00"
+      },
+      "video_platform:pica-pau.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 2,
+        "observed_at": "2026-12-28T23:30:12.389569+00:00"
+      },
+      "video_platform:PowerRangersTV.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:10.713135+00:00"
+      },
+      "video_platform:RecordNews.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:10.035085+00:00"
+      },
+      "video_platform:SantuarioNacionaldeAparecida.tv": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:14.302929+00:00"
+      },
+      "video_platform:SBTNacional.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 1,
+        "observed_at": "2026-12-28T23:30:08.372146+00:00"
+      },
+      "video_platform:tres-espias-demais.br": {
+        "source_type": "video_platform",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
+        "channels": 3,
+        "observed_at": "2026-12-28T23:30:12.743165+00:00"
       },
       "video_platform:tvc-youtube.tv": {
         "source_type": "video_platform",
-        "origin": "fresh",
-        "complete": true,
-        "reason": "discovered",
+        "origin": "deferred",
+        "complete": false,
+        "reason": "rate_limited",
         "channels": 1,
-        "observed_at": "2026-12-28T19:30:15.224226+00:00"
+        "observed_at": "2026-12-28T23:30:15.539310+00:00"
       },
       "script_discovered:rest_catalog_1": {
         "source_type": "script_discovered",
-        "origin": "retained",
+        "origin": "deferred",
         "complete": false,
-        "reason": "discovery_error",
+        "reason": "discovery_cooldown",
         "channels": 158,
         "observed_at": null
       },
@@ -185,7 +185,7 @@
         "complete": false,
         "reason": "not_due_in_refresh",
         "channels": 1,
-        "observed_at": "2026-12-28T15:05:06.410252+00:00"
+        "observed_at": "2026-12-28T21:05:07.899599+00:00"
       },
       "directory_catalog": {
         "source_type": "directory_catalog",
@@ -193,7 +193,7 @@
         "complete": false,
         "reason": "not_due_in_refresh",
         "channels": 4,
-        "observed_at": "2026-12-28T15:05:09.525605+00:00"
+        "observed_at": "2026-12-28T15:05:09.525693+00:00"
       },
       "game_platform": {
         "source_type": "game_platform",
@@ -201,16 +201,17 @@
         "complete": false,
         "reason": "not_due_in_refresh",
         "channels": 1,
-        "observed_at": "2026-12-28T15:05:06.410054+00:00"
+        "observed_at": "2026-12-28T21:05:07.899394+00:00"
       }
     },
     "resolution": {
-      "kept": 187,
-      "attempted": 6
+      "kept": 185,
+      "attempted": 7
     },
     "publication": {
       "withheld_by_reason": {
-        "not_resolved": 5,
+        "not_resolved": 4,
+        "rate_limited": 3,
         "restricted_transport": 6
       }
     }
