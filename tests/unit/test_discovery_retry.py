@@ -1,6 +1,7 @@
 from tests import fixture_config  # noqa: F401
 
 import json
+import socket
 import tempfile
 import unittest
 from dataclasses import replace
@@ -46,6 +47,8 @@ class DiscoveryRetryTest(unittest.TestCase):
                     )
                 return FakeResponse(url, '<script src="https://example.test/assets/app.js"></script>')
             if url == "https://aux.example.test/app.js":
+                if isinstance(script_status, Exception):
+                    raise script_status
                 return FakeResponse(url, status=script_status)
             if rows is not None and "/rest/v1/auxiliary?" in url:
                 return FakeResponse(url, payload=rows)
@@ -88,6 +91,56 @@ class DiscoveryRetryTest(unittest.TestCase):
         with self.assertLogs(level="ERROR"):
             self.collect(requests.Timeout())
         self.assertTrue(self.collect()["complete"])
+
+    def test_asset_transport_diagnostic_survives_cooldown_privately(self):
+        self.collect()
+        detail = "https://private.example.test/hidden"
+        nested = OSError(detail)
+        nested.__cause__ = socket.gaierror(detail)
+        problem = requests.ConnectionError(nested)
+        with self.assertLogs(level="WARNING") as logs:
+            for _ in range(2):
+                retained = self.collect(script_status=problem)
+                self.assertEqual(retained["origin"], "retained")
+                self.assertEqual(retained["channels"], 1)
+        self.assertIn("script_dns", " ".join(logs.output))
+        self.assertNotIn(detail, " ".join(logs.output))
+        self.assertEqual(self.collect()["origin"], "deferred")
+        private = load_private_state(self.state).schedule[self.instance]
+        self.assertEqual(private["last_failure"], "script_dns")
+        self.assertNotIn(detail, self.state.read_text())
+        self.assertNotIn("script_dns", self.config.meta_output_path.read_text())
+        self.now += timedelta(hours=1)
+        self.assertTrue(self.collect()["complete"])
+        self.assertNotIn("last_failure", load_private_state(self.state).schedule[self.instance])
+
+    def test_initial_page_and_inventory_failures_are_distinct(self):
+        with self.assertLogs(level="ERROR"):
+            self.collect(requests.exceptions.SSLError("private context"))
+        self.assertEqual(load_private_state(self.state).schedule[self.instance]["last_failure"],
+                         "page_tls")
+        self.source = replace(self.source, table_name="auxiliary")
+        with self.assertLogs(level="ERROR"):
+            self.collect(rows=[None])
+        self.assertEqual(load_private_state(self.state).schedule[self.instance]["last_failure"],
+                         "inventory_invalid")
+
+    def test_script_contract_mismatch_and_rate_limit_are_distinct(self):
+        with self.assertLogs(level="ERROR"):
+            self.collect(script_status=200)
+        self.assertEqual(load_private_state(self.state).schedule[self.instance]["last_failure"],
+                         "script_unmatched")
+        response = FakeResponse("https://private.example.test/asset.js", status=429)
+        response.headers["Retry-After"] = "7200"
+        problem = requests.HTTPError(response=response)
+        with self.assertLogs(level="ERROR") as logs:
+            self.collect(script_status=problem)
+        previous = load_private_state(self.state).schedule[self.instance]
+        self.assertEqual(previous["last_failure"], "script_http")
+        self.assertEqual(previous["delay"], 7200)
+        self.assertNotIn("private.example.test", " ".join(logs.output))
+        with self.assertLogs(level="ERROR"), self.assertRaises(requests.HTTPError):
+            self.collect(script_status=problem, strict=True)
 
     def test_rate_limit_honors_bounded_retry_after_without_changing_strict_mode(self):
         response = FakeResponse("", status=429)

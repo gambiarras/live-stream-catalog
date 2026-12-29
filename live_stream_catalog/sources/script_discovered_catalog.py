@@ -1,6 +1,8 @@
 import logging
 import os
 import re
+import socket
+import ssl
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
 from urllib.parse import urldefrag, urlencode, urljoin
@@ -83,9 +85,48 @@ class DiscoveredRestCatalog:
 
 
 class DiscoveryError(RuntimeError):
-    def __init__(self, message: str, *, status: int | None = None):
+    def __init__(
+        self, message: str, *, status: int | None = None, script_failure: str | None = None
+    ):
         super().__init__(message)
         self.status = status
+        self.script_failure = script_failure
+
+
+class _ScriptRateLimit(requests.HTTPError):
+    """Preserve HTTP status and Retry-After without logging a script URL."""
+
+
+def _failure_kind(exc: BaseException) -> str:
+    """Classify transport failures without inspecting exception text or addresses."""
+    if isinstance(exc, requests.HTTPError):
+        return "http"
+    if isinstance(exc, requests.exceptions.ProxyError):
+        return "proxy"
+    if isinstance(exc, requests.TooManyRedirects):
+        return "redirect"
+    current = exc
+    for _ in range(8):
+        if isinstance(current, (requests.exceptions.SSLError, ssl.SSLError)):
+            return "tls"
+        if isinstance(current, (requests.Timeout, TimeoutError)):
+            return "timeout"
+        if isinstance(current, socket.gaierror):
+            return "dns"
+        if isinstance(current, ConnectionRefusedError):
+            return "refused"
+        if isinstance(current, ConnectionResetError):
+            return "reset"
+        # urllib3 wraps the transport in reason; requests may pass it as args[0].
+        cause = getattr(current, "reason", None)
+        if not isinstance(cause, BaseException):
+            cause = current.__cause__ or current.__context__
+        if cause is None and current.args and isinstance(current.args[0], BaseException):
+            cause = current.args[0]
+        if cause is None:
+            break
+        current = cause
+    return "connection" if isinstance(exc, requests.ConnectionError) else "invalid"
 
 
 def _denied(status: int | None) -> bool:
@@ -170,11 +211,14 @@ def discover_rest_catalog(
 
         fetched = html_responses = with_backend = with_key = 0
         failure_status = None
+        script_failure = None
         for script_url in script_urls:
             try:
                 script = _fetch_response(session, script_url, timeout)
             except requests.RequestException as exc:
                 status = exc.response.status_code if exc.response is not None else None
+                kind = _failure_kind(exc)
+                script_failure = script_failure or kind
                 # A missing versioned asset does not withdraw the catalog.
                 # Access denials still prohibit retention, as do 404s on the
                 # catalog page itself or its inventory endpoint.
@@ -183,12 +227,13 @@ def discover_rest_catalog(
                 elif status == 429:
                     # Do not keep requesting scripts after a rate limit.
                     if not _denied(failure_status):
-                        raise
+                        raise _ScriptRateLimit("Script rate limited", response=exc.response) from exc
                     break
                 logger.warning(
-                    "Failed to inspect script error_type=%s status=%s",
+                    "Failed to inspect script error_type=%s status=%s failure=script_%s",
                     type(exc).__name__,
                     status,
+                    kind,
                 )
                 continue
 
@@ -215,6 +260,7 @@ def discover_rest_catalog(
             f"fetched={fetched}, html={html_responses}, "
             f"with_backend={with_backend}, with_key={with_key})",
             status=failure_status,
+            script_failure=script_failure or "unmatched",
         )
     finally:
         if owns_session:
@@ -428,6 +474,7 @@ class _RetryState:
     failures: int = 0
     failed_at: str | None = None
     delay: int = 0
+    last_failure: str | None = None
 
     def restore(self, previous: dict) -> bool:
         """Return True only while an existing, bounded cooldown is active."""
@@ -448,6 +495,12 @@ class _RetryState:
         self.failures = failures
         self.failed_at = failed.isoformat()
         self.delay = delay
+        failure = previous.get("last_failure")
+        if isinstance(failure, str) and re.fullmatch(
+            r"(page|script|inventory)_(http|proxy|redirect|tls|timeout|dns|refused|reset|connection|invalid|unmatched)",
+            failure,
+        ):
+            self.last_failure = failure
         return elapsed < delay
 
     def block(self, exc: Exception, status: int | None) -> None:
@@ -500,12 +553,14 @@ def load_rest_catalog_channels(
                         channels.extend(retained)
                         continue
                 context.schedule[instance] = {"fingerprint": retry.fingerprint}
+            stage = "page"
             try:
                 catalog = discover_rest_catalog(
                     config.site_url,
                     session=session,
                     timeout=config.timeout,
                 )
+                stage = "inventory"
                 rows = fetch_rest_catalog_rows(
                     catalog,
                     table_name=config.table_name,
@@ -530,9 +585,15 @@ def load_rest_catalog_channels(
                     if isinstance(exc, requests.HTTPError) and exc.response is not None
                     else None
                 )
+                if isinstance(exc, _ScriptRateLimit):
+                    stage = "script"
+                failure = f"{stage}_{_failure_kind(exc)}"
                 if isinstance(exc, DiscoveryError):
                     status = exc.status
+                    if exc.script_failure is not None:
+                        failure = f"script_{exc.script_failure}"
                 if context and continue_on_error and not _denied(status):
+                    retry.last_failure = failure
                     retry.block(exc, status)
                     context.schedule[instance] = asdict(retry)
                 retained = (
@@ -544,11 +605,12 @@ def load_rest_catalog_channels(
                     reason="discovery_error",
                 )
                 logger.error(
-                    "Failed to load script-discovered catalog id=%s error=%s status=%s retained=%s",
+                    "Failed to load script-discovered catalog id=%s error=%s status=%s retained=%s failure=%s",
                     config.id,
                     exc if isinstance(exc, DiscoveryError) else type(exc).__name__,
                     status,
                     len(retained),
+                    failure,
                 )
                 if not continue_on_error:
                     raise
