@@ -24,7 +24,8 @@
     "api_url": "https://live.example.test/api"
   },
   "script_discovered": {
-    "api_url_pattern": "https://[a-zA-Z0-9.-]+\\.backend\\.example\\.test"
+    "api_url_pattern": "https://[a-zA-Z0-9.-]+\\.backend\\.example\\.test",
+    "document_api_url": "https://documents.example.test/v1/projects/{project_id}/databases/(default)/documents"
   },
   "addon_catalog": {
     "excluded_fragments": [

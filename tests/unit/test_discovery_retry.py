@@ -154,17 +154,40 @@ class DiscoveryRetryTest(unittest.TestCase):
         self.now += timedelta(seconds=1)
         self.assertTrue(self.collect()["complete"])
 
-    def test_changed_configuration_never_inherits_old_channels_or_cooldown(self):
+    def test_changed_query_options_keep_channels_but_never_inherit_cooldown(self):
+        first = self.collect()
+        with self.assertLogs(level="ERROR"):
+            self.collect(requests.HTTPError(response=FakeResponse("", status=429)))
+            self.source = replace(self.source, filters={"active": "eq.true"}, cache_ttl_seconds=60)
+            result = self.collect(requests.Timeout())
+        # A cooldown of the previous query is not inherited: the page is probed.
+        self.assertIn(self.source.site_url, self.calls)
+        self.assertEqual(result["origin"], "retained")
+        self.assertEqual(result["channels"], first["channels"])
+        self.assertEqual(result["observed_at"], first["observed_at"])
+        self.collect(include=False)
+        self.assertNotIn(self.instance, load_private_state(self.state).schedule)
+
+    def test_changed_provider_page_never_inherits_old_channels_or_cooldown(self):
         self.collect()
         with self.assertLogs(level="ERROR"):
             self.collect(requests.HTTPError(response=FakeResponse("", status=429)))
-            self.source = replace(self.source, filters={"active": "eq.true"})
+            self.source = replace(self.source, site_url="https://moved.example.test/")
             result = self.collect(requests.Timeout())
-        self.assertIn(self.source.site_url, self.calls)
         self.assertEqual(result["channels"], 0)
         self.assertIsNone(result["observed_at"])
-        self.collect(include=False)
-        self.assertNotIn(self.instance, load_private_state(self.state).schedule)
+
+    def test_upgrade_keeps_channels_of_snapshots_without_identity(self):
+        first = self.collect()
+        payload = json.loads(self.state.read_text())
+        payload["schedule"][self.instance].pop("identity")
+        self.state.write_text(json.dumps(payload))
+        # New options enabled together with the upgrade still match the base.
+        self.source = replace(self.source, cache_ttl_seconds=60, backend="auto")
+        with self.assertLogs(level="ERROR"):
+            result = self.collect(requests.Timeout())
+        self.assertEqual(result["origin"], "retained")
+        self.assertEqual(result["channels"], first["channels"])
 
     def test_bad_or_future_retry_record_does_not_block_recovery(self):
         self.collect()
@@ -201,7 +224,7 @@ class DiscoveryRetryTest(unittest.TestCase):
             result = self.collect(requests.HTTPError(response=response))
         self.assertEqual(result["channels"], 0)
 
-    def test_invalid_rows_are_isolated_but_empty_inventory_is_authoritative(self):
+    def test_invalid_rows_and_empty_inventory_keep_previous_channels(self):
         self.source = replace(self.source, table_name="auxiliary")
         valid = {"id": "channel", "stream_url": "https://media.example.test/live.m3u8"}
         for invalid in (None, {"stream_url": ["invalid"]}):
@@ -211,6 +234,14 @@ class DiscoveryRetryTest(unittest.TestCase):
             self.assertEqual(result["origin"], "retained")
             self.assertEqual(result["observed_at"], first["observed_at"])
             self.assertFalse(result["complete"])
-            empty = self.collect(rows=[])
-            self.assertTrue(empty["complete"])
-            self.assertEqual(empty["channels"], 0)
+            with self.assertLogs(level="ERROR") as log:
+                empty = self.collect(rows=[])
+            self.assertIn("failure=inventory_empty", " ".join(log.output))
+            self.assertEqual(empty["origin"], "retained")
+            self.assertEqual(empty["channels"], first["channels"])
+            self.assertFalse(empty["complete"])
+            self.assertEqual(
+                load_private_state(self.state).schedule[self.instance]["last_failure"],
+                "inventory_empty",
+            )
+            self.now += timedelta(hours=5)
